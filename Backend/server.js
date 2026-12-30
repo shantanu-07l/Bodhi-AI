@@ -43,7 +43,7 @@ app.use(cors({
 
     return callback(new Error("Not allowed by CORS"));
     },   
-  methods: ["GET", "POST", "DELETE"],
+  methods: ["GET", "POST", "PATCH", "DELETE"],
   credentials: true
 }));
 

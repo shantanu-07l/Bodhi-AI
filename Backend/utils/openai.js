@@ -1,11 +1,15 @@
 import 'dotenv/config';
 
-const getOpenAPIResponse = async (message) => {
+const getOpenAPIResponse = async (input) => {
     const models = [
         "openrouter/free",
         "liquid/lfm-2.5-2.6b:free",
         "z-ai/glm-5.2:free"
     ];
+
+    const messages = Array.isArray(input)
+        ? input
+        : [{ role: "user", content: input }];
 
     let lastError = null;
 
@@ -17,14 +21,11 @@ const getOpenAPIResponse = async (message) => {
                     "Content-Type": "application/json",
                     "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
                     "HTTP-Referer": "http://localhost:5173",
-                    "X-Title": "SigmaGPT"
+                    "X-Title": "Bodhi AI"
                 },
                 body: JSON.stringify({
                     model: model,
-                    messages: [{
-                        role: "user",
-                        content: message,
-                    }]
+                    messages: messages
                 })
             });
 

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ALLOWED_MODE_IDS, DEFAULT_MODE_ID } from "../utils/aiModes.js";
 
 const MessageSchema = new mongoose.Schema({
     role: {
@@ -10,6 +11,10 @@ const MessageSchema = new mongoose.Schema({
     content: {
         type: String,
         required: true,
+    },
+    mode: {
+        type: String,
+        enum: ALLOWED_MODE_IDS,
     },
     timestamp: {
         type: Date,
@@ -27,6 +32,19 @@ const ThreadSchema = new mongoose.Schema({
         required: true,
     },
     messages: [MessageSchema],
+    mode: {
+        type: String,
+        enum: ALLOWED_MODE_IDS,
+        default: DEFAULT_MODE_ID,
+    },
+    summary: {
+        type: String,
+        default: "",
+    },
+    summaryMessageCount: {
+        type: Number,
+        default: 0,
+    },
     createdAt: {
         type: Date,
         default: Date.now,

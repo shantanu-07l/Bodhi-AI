@@ -191,12 +191,30 @@
     color: var(--accent-primary) !important;
 }
 
-.thread-title {
+.thread-mode-icon {
+    font-size: 0.88rem;
+    flex-shrink: 0;
+}
+
+.thread-meta {
     flex-grow: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.thread-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 0.85rem;
+}
+
+.thread-mode-tag {
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
 }
 
 /* Delete Icon - Appears on Hover */

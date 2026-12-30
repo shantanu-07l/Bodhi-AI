@@ -1,11 +1,14 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import "./Sidebar.css";
 import { MyContext } from "./MyContext.jsx";
 import { v1 as uuidv1 } from "uuid";
 import api from "./services/api";
+import { getModeIcon, getModeShortLabel, getModeAccent } from "./modeIcons.js";
 
 export default function Sidebar() {
     const [userPlan, setUserPlan] = useState("free");
+    const [loadingThreadId, setLoadingThreadId] = useState(null);
+    const latestRequestedThreadRef = useRef(null);
 
     const {
         allThreads,
@@ -16,6 +19,7 @@ export default function Sidebar() {
         setReply,
         setCurrThreadId,
         setPrevChats,
+        setSelectedMode,
         isCollapsed,
         theme,
         toggleTheme,
@@ -47,7 +51,9 @@ export default function Sidebar() {
 
                     threadId: thread.threadId,
 
-                    title: thread.title
+                    title: thread.title,
+
+                    mode: thread.mode || "general"
 
                 }));
 
@@ -74,6 +80,8 @@ export default function Sidebar() {
 
     const createNewChat = () => {
 
+        latestRequestedThreadRef.current = null;
+
         setNewChat(true);
 
         setPrompt("");
@@ -84,21 +92,39 @@ export default function Sidebar() {
 
         setPrevChats([]);
 
+        setSelectedMode("general");
+
     };
 
     const changeThread = async (newthreadId) => {
 
+        latestRequestedThreadRef.current = newthreadId;
         setCurrThreadId(newthreadId);
+        setLoadingThreadId(newthreadId);
 
         try {
 
             const { data } = await api.get(
 
-                `/api/thread/${newthreadId}`
+                `/api/thread/${newthreadId}?includeMeta=true`
 
             );
 
-            setPrevChats(data);
+            // Ignore stale response if user already switched to another thread
+            if (latestRequestedThreadRef.current !== newthreadId) {
+                return;
+            }
+
+            const messages = Array.isArray(data)
+                ? data
+                : (Array.isArray(data?.messages) ? data.messages : []);
+            const threadMode = (!Array.isArray(data) && data?.mode)
+                ? data.mode
+                : "general";
+
+            setPrevChats(messages);
+
+            setSelectedMode(threadMode);
 
             setNewChat(false);
 
@@ -110,6 +136,12 @@ export default function Sidebar() {
 
             console.error(err);
 
+        }
+
+        finally {
+            if (latestRequestedThreadRef.current === newthreadId) {
+                setLoadingThreadId(null);
+            }
         }
 
     };
@@ -232,13 +264,19 @@ export default function Sidebar() {
 
                                 >
 
-                                    <i className="fa-regular fa-message"></i>
+                                    <i
+                                        className={`fa-solid ${loadingThreadId === thread.threadId ? "fa-spinner fa-spin" : getModeIcon(thread.mode)} thread-mode-icon`}
+                                        style={{ color: getModeAccent(thread.mode) }}
+                                    ></i>
 
-                                    <span className="thread-title">
-
-                                        {thread.title}
-
-                                    </span>
+                                    <div className="thread-meta">
+                                        <span className="thread-title">
+                                            {thread.title}
+                                        </span>
+                                        <span className="thread-mode-tag">
+                                            {getModeShortLabel(thread.mode)}
+                                        </span>
+                                    </div>
 
                                     <i
 

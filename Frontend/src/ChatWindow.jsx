@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import ProfileCard from "./ProfileCard.jsx";
 import SettingsModal from "./SettingsModal.jsx";
 import api, { setAccessToken } from "./services/api";
+import { getModeIcon, getModeAccent } from "./modeIcons.js";
 
 
 export default function ChatWindow() {
@@ -17,7 +18,13 @@ export default function ChatWindow() {
     setReply,
     currThreadId,
     setPrevChats,
+    newChat,
     setNewChat,
+    allThreads,
+    setAllThreads,
+    selectedMode,
+    setSelectedMode,
+    availableModes,
     setIsAuthenticated,
     theme,
     toggleTheme,
@@ -30,10 +37,17 @@ export default function ChatWindow() {
   const [settingsTab, setSettingsTab] = useState("appearance");
   const [isRecording, setIsRecording] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+  const [modeUpdating, setModeUpdating] = useState(false);
 
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
+  const pendingUserMessageRef = useRef(null);
+  const activeThreadIdRef = useRef(currThreadId);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    activeThreadIdRef.current = currThreadId;
+  }, [currThreadId]);
 
   // Handle responsive behavior
   useEffect(() => {
@@ -45,26 +59,115 @@ export default function ChatWindow() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const fetchAIReply = async (messageText) => {
-    if (!messageText.trim() || loading) return;
+  const isExistingThread = !newChat && allThreads.some((t) => t.threadId === currThreadId);
 
+  const activeModeObj =
+    availableModes.find((m) => m.id === selectedMode) || {
+      id: selectedMode || "general",
+      name: "General Assistant",
+    };
+  const activeModeIcon = getModeIcon(activeModeObj.id);
+  const activeModeAccent = getModeAccent(activeModeObj.id);
+
+  const handleModeChange = async (e) => {
+    const nextMode = e.target.value;
+    if (!nextMode || nextMode === selectedMode || loading || modeUpdating) return;
+
+    if (!isExistingThread) {
+      // New conversation: mode will be saved on the thread with its first message
+      setSelectedMode(nextMode);
+      return;
+    }
+
+    // Existing conversation: validate and persist on backend BEFORE using for subsequent messages
+    setModeUpdating(true);
+    try {
+      const { data } = await api.patch(`/api/thread/${currThreadId}/mode`, {
+        mode: nextMode,
+      });
+      const savedMode = data?.mode || nextMode;
+      setSelectedMode(savedMode);
+      setAllThreads((prev) =>
+        prev.map((t) =>
+          t.threadId === currThreadId ? { ...t, mode: savedMode } : t
+        )
+      );
+    } catch (err) {
+      console.error("Failed to update thread mode:", err);
+      alert(err.response?.data?.error || "Failed to switch AI mode.");
+    } finally {
+      setModeUpdating(false);
+    }
+  };
+
+  const fetchAIReply = async (messageText) => {
+    const cleanMessage = (messageText || "").trim();
+    if (!cleanMessage || loading || modeUpdating) return;
+
+    const requestThreadId = currThreadId;
+    const creatingThread = !isExistingThread;
+    pendingUserMessageRef.current = {
+        threadId: requestThreadId,
+        content: cleanMessage,
+    };
+    setPrompt("");
+    setReply(null);
     setLoading(true);
     setNewChat(false);
 
     try {
-        const { data } = await api.post(
-            "/api/chat",
-            {
-                message: messageText,
-                threadId: currThreadId,
-            }
-        );
+        const payload = {
+            message: cleanMessage,
+            threadId: requestThreadId,
+        };
+        if (creatingThread) {
+            payload.mode = selectedMode;
+        }
 
-        setReply(data.reply);
+        const { data } = await api.post("/api/chat", payload);
+
+        const resolvedMode = data?.mode || selectedMode;
+
+        if (creatingThread) {
+            const titleSnippet = cleanMessage.substring(0, 30);
+            const threadTitle = cleanMessage.length > 30 ? `${titleSnippet}...` : titleSnippet;
+            setAllThreads((prev) => {
+                if (prev.some((t) => t.threadId === requestThreadId)) return prev;
+                return [
+                    { threadId: requestThreadId, title: threadTitle, mode: resolvedMode },
+                    ...prev,
+                ];
+            });
+        }
+
+        // Only update the visible chat pane if user is still viewing this same thread
+        if (activeThreadIdRef.current === requestThreadId) {
+            setSelectedMode(resolvedMode);
+            setReply(data.reply);
+        } else {
+            pendingUserMessageRef.current = null;
+        }
     }
     catch (err) {
         console.error(err);
-        alert("Failed to connect to AI.");
+        pendingUserMessageRef.current = null;
+        if (activeThreadIdRef.current === requestThreadId) {
+            setPrompt(cleanMessage);
+            if (creatingThread) setNewChat(true);
+        }
+        const status = err.response?.status;
+        if (status === 401) {
+            alert("Your session has expired. Please log in again.");
+            setAccessToken(null);
+            setIsAuthenticated(false);
+            navigate("/login");
+        } else if (status === 429) {
+            alert(err.response?.data?.error || "Rate limit exceeded. Please wait a moment.");
+        } else if (status === 400 || status === 502) {
+            alert(err.response?.data?.error || "Failed to process your request.");
+        } else {
+            alert("Failed to connect to AI.");
+        }
     }
     finally {
         setLoading(false);
@@ -137,16 +240,16 @@ export default function ChatWindow() {
 };
 
   useEffect(() => {
-    if (prompt && reply) {
+    const pending = pendingUserMessageRef.current;
+    if (reply && pending && pending.threadId === activeThreadIdRef.current) {
+      pendingUserMessageRef.current = null;
       setPrevChats((prev) => [
         ...prev,
-        { role: "user", content: prompt },
-        { role: "assistant", content: reply },
+        { role: "user", content: pending.content, mode: selectedMode },
+        { role: "assistant", content: reply, mode: selectedMode },
       ]);
-      setPrompt("");
-      setReply(null);
     }
-  }, [reply, prompt, setPrevChats, setPrompt, setReply]);
+  }, [reply, selectedMode, setPrevChats]);
 
   const handleLogOut = async () => {
 
@@ -159,8 +262,10 @@ export default function ChatWindow() {
         console.log(err);
 
     }
+    pendingUserMessageRef.current = null;
     setPrompt("");
     setReply(null);
+    setSelectedMode("general");
     setAccessToken(null);
 
     setIsAuthenticated(false);
@@ -173,7 +278,39 @@ export default function ChatWindow() {
     <div className="chatWindow">
       <nav className="navbar">
         {/* Placeholder for left-side brand/title if needed */}
-        <div className="nav-left"></div>
+        <div className="nav-left">
+          <div className="header-mode-badge" style={{ "--mode-accent": activeModeAccent }}>
+            <span className="header-mode-icon">
+              <i className={`fa-solid ${activeModeIcon}`}></i>
+            </span>
+            <span className="header-mode-name">{activeModeObj.name}</span>
+            <span className="header-mode-divider" aria-hidden="true">|</span>
+            <span className="header-mode-brand">Powered by Bodhi AI</span>
+          </div>
+
+          <div className="mode-select-wrapper">
+            <select
+              className="mode-select"
+              value={selectedMode}
+              onChange={handleModeChange}
+              disabled={loading || modeUpdating}
+              aria-label="Switch AI Mode"
+              title="Switch AI mode for this conversation"
+            >
+              {(availableModes.length > 0
+                ? availableModes
+                : [{ id: "general", name: "General Assistant" }]
+              ).map((mode) => (
+                <option key={mode.id} value={mode.id}>
+                  {mode.name}
+                </option>
+              ))}
+            </select>
+            {modeUpdating && (
+              <i className="fa-solid fa-spinner fa-spin mode-updating-spinner" aria-label="Saving mode"></i>
+            )}
+          </div>
+        </div>
 
         <div className="nav-right">
           <div className="userIconDiv" onClick={() => setIsOpen(!isOpen)}>

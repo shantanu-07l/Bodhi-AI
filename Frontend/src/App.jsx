@@ -25,6 +25,9 @@ function App() {
   const [prevChats, setPrevChats] = useState([]); 
   const [newChat, setNewChat] = useState(true);
   const [allThreads, setAllThreads] = useState([]);
+  const [selectedMode, setSelectedMode] = useState("general");
+  const [availableModes, setAvailableModes] = useState([]);
+  const [modesLoading, setModesLoading] = useState(false);
   
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -60,6 +63,11 @@ function App() {
     setNewChat,
     allThreads,
     setAllThreads,
+    selectedMode,
+    setSelectedMode,
+    availableModes,
+    setAvailableModes,
+    modesLoading,
     isAuthenticated,
     setIsAuthenticated,
     isCollapsed,
@@ -94,6 +102,30 @@ function App() {
     checkLogin();
 
 }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setAvailableModes([]);
+      setSelectedMode("general");
+      return;
+    }
+
+    const fetchModes = async () => {
+      setModesLoading(true);
+      try {
+        const { data } = await api.get("/api/modes");
+        if (Array.isArray(data?.modes)) {
+          setAvailableModes(data.modes);
+        }
+      } catch (err) {
+        console.error("Failed to fetch AI modes:", err);
+      } finally {
+        setModesLoading(false);
+      }
+    };
+
+    fetchModes();
+  }, [isAuthenticated]);
 
   return (
     <MyContext.Provider value={providerValues}>
